@@ -38,7 +38,8 @@ export function sizeAndStops(snap: Snapshot, sig: Signal): { size: number; stop:
   const dir = sig.bias === "long" ? 1 : -1;
   const atr = atr14(snap.candles);
   // Risk 1 % of equity per trade; size is expressed as a fraction of equity.
-  const size = 0.01; // 1 % risked – actual leverage capped at 2× elsewhere.
+const sizes: Record<string, number> = { BTC: 0.3, ETH: 0.2, SOL: 0.1 };
+const size = sizes[snap.asset] ?? 0.1;
   const stop = lastClose - dir * 1.5 * atr;
   const take = lastClose + dir * 1.5 * atr;
   return { size, stop, take };
