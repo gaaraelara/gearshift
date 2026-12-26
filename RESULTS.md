@@ -22,4 +22,17 @@ Position size: BTC 30%, ETH 20%, SOL 10% of equity
 
 What changed: increased the position size per asset.
 
-Note: trade counts are totals for the week so far. Most of the gain in Lap 2 was still unrealized (+$119.04, realized -$4.31), some trades were very small size adjustments, and this is a short live sample.
+## Lap 3: live race 2026-W52 (snapshot 26 Dec 2026)
+
+Markets: BTC, ETH, SOL
+Position size: BTC 30%, ETH 20%, SOL 10% of equity
+
+| Trades | Won / lost | Win rate | Return | Max drawdown | Fees |
+|---|---|---|---|---|---|
+| 35 | 9 / 13 | 41% | -1.23% | 2.84% | $15.30 |
+
+What changed: no code change.
+
+What lost: flipping from long to short after the market reversed, and trend positions being closed as soon as the regime turned to ranging.
+
+Note: trade counts are totals for the week so far, and this is a short live sample.
