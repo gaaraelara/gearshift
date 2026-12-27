@@ -3,11 +3,11 @@ import { regimeOf, type Regime } from "./regime.js";
 
 export type Bias = "long" | "short" | "flat";
 export type Signal = { bias: Bias; reason: string };
-type Mode = "trend" | "range";
 
-const TAKE_ATR = 1.5; // take profit distance
-const STOP_ATR = 1.0; // stop loss distance
-const COOLDOWN = 3;   // candles to wait after a take profit or stop
+const MIN_GAP = 0.5;  // EMA 9 and 21 must be this many ATR apart to enter
+const TAKE_ATR = 3;   // take profit distance
+const STOP_ATR = 1.5; // stop loss distance
+const COOLDOWN = 6;   // candles to wait after a take profit or stop
 
 function ema(values: number[], period: number): number {
   const k = 2 / (period + 1);
@@ -35,7 +35,6 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
   }
 
   let pos: Bias = "flat";
-  let mode: Mode = "trend";
   let take = 0;
   let stop = 0;
   let wait = 0;
@@ -45,17 +44,6 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
     const now = i === closes.length - 1 ? regime : regimeOf({ ...snap, candles: candles.slice(0, i + 1) });
     const seen = closes.slice(0, i + 1);
     const diff = ema(seen, 9) - ema(seen, 21);
-    const win = closes.slice(i - 19, i + 1);
-    const mid = win.reduce((a, b) => a + b, 0) / 20;
-    const sd = Math.sqrt(win.reduce((a, v) => a + (v - mid) ** 2, 0) / 20);
-    let gain = 0;
-    let loss = 0;
-    for (let j = i - 13; j <= i; j++) {
-      const d = closes[j] - closes[j - 1];
-      if (d > 0) gain += d;
-      else loss -= d;
-    }
-    const rsi = gain + loss === 0 ? 50 : (100 * gain) / (gain + loss);
     const c = closes[i];
 
     note = "no setup";
@@ -63,7 +51,7 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
       const dir = pos === "long" ? 1 : -1;
       const hitStop = dir === 1 ? candles[i].l <= stop : candles[i].h >= stop;
       const hitTake = dir === 1 ? candles[i].h >= take : candles[i].l <= take;
-      const turned = mode === "trend" ? diff * dir < 0 : (c - mid) * dir >= 0;
+      const turned = diff * dir < 0;
       if (hitStop || hitTake || turned) {
         pos = "flat";
         note = hitStop ? "stop loss" : hitTake ? "take profit" : "signal exit";
@@ -80,23 +68,16 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
       continue;
     }
 
-    if (pos === "flat") {
-      if (now === "trending" && diff !== 0) {
+    if (pos === "flat" && now === "trending") {
+      const range = atr(candles, i);
+      if (diff !== 0 && Math.abs(diff) >= MIN_GAP * range) {
         pos = diff > 0 ? "long" : "short";
-        mode = "trend";
-      } else if (now === "ranging") {
-        if (c < mid - 2 * sd && rsi < 40) pos = "long";
-        else if (c > mid + 2 * sd && rsi > 60) pos = "short";
-        if (pos !== "flat") mode = "range";
-      }
-      if (pos !== "flat") {
-        const dir = pos === "long" ? 1 : -1;
-        const range = atr(candles, i);
+        const dir = diff > 0 ? 1 : -1;
         take = c + dir * TAKE_ATR * range;
         stop = c - dir * STOP_ATR * range;
       }
     }
   }
 
-  return { bias: pos, reason: pos === "flat" ? note : `${mode}: ${pos}, take ${take.toPrecision(6)}, stop ${stop.toPrecision(6)}` };
+  return { bias: pos, reason: pos === "flat" ? note : `trend: ${pos}, take ${take.toPrecision(6)}, stop ${stop.toPrecision(6)}` };
 }
