@@ -11,8 +11,8 @@ import { snapshot } from "./data.js";
 import { decide } from "./racer.js";
 
 const ARENA = process.env.ARENA_URL || "https://elyraprotocol.com/api/arena";
-const MARKETS = ["BTC", "ETH", "SOL"];
-const EVERY_MINUTES = 15;                          // how often your racer looks at the markets again
+const MARKETS = ["BTC", "ETH"];
+const EVERY_MINUTES = 5;                          // how often your racer looks at the markets again
 const key = process.env.AGENT_KEY;
 if (!key) throw new Error("AGENT_KEY is missing: the private key of your racer's testnet-only wallet.");
 const me = account(key);

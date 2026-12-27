@@ -1,46 +1,45 @@
-/*
- * BRAKES · position size, stop and take‑profit.
- * The size is calculated from volatility so that each trade risks the same
- * share of capital.  We use the 14‑period ATR (Average True Range) from the
- * candle history.  The stop‑loss is set to 1.5×ATR and the take‑profit to
- * 1.5×ATR in the direction of the trade.  The actual position size is
- * expressed as a fraction of the account equity (1 % risked per trade).
- * A daily loss limit is enforced in the main decision logic – this file
- * only returns the size, stop and take values.
- */
 import type { Snapshot } from "./racer.js";
 import type { Signal } from "./signal.js";
 
-/**
- * Calculate the 14‑period ATR from the candle array.
- * The true range for a candle is max(high‑low, abs(high‑prevClose), abs(low‑prevClose)).
- */
+const MAX_SIZE: Record<string, number> = { BTC: 0.3, ETH: 0.2, SOL: 0.1 };
+
 function atr14(candles: Snapshot["candles"]): number {
-  const len = candles.length;
-  if (len < 15) return 0; // not enough data
+  if (candles.length < 15) return 0;
   let sum = 0;
-  for (let i = len - 14; i < len; i++) {
+  for (let i = candles.length - 14; i < candles.length; i++) {
     const c = candles[i];
-    const prev = candles[i - 1];
-    const tr = Math.max(c.h - c.l, Math.abs(c.h - prev.c), Math.abs(c.l - prev.c));
-    sum += tr;
+    const p = candles[i - 1].c;
+    sum += Math.max(c.h - c.l, Math.abs(c.h - p), Math.abs(c.l - p));
   }
   return sum / 14;
 }
 
-/**
- * Return the position size (fraction of equity), stop and take‑profit.
- * @param snap  Market snapshot.
- * @param sig   Signal with bias "long" or "short".
- */
+function ema(values: number[], period: number): number {
+  const k = 2 / (period + 1);
+  let out = values[0];
+  for (let i = 1; i < values.length; i++) out = values[i] * k + out * (1 - k);
+  return out;
+}
+
+// 1 = one third of the max size, 2 = two thirds, 3 = full
+function step(snap: Snapshot, sig: Signal): number {
+  const closes = snap.candles.map((c) => c.c);
+  if (sig.reason.startsWith("range")) {
+    const win = closes.slice(-20);
+    const mean = win.reduce((a, b) => a + b, 0) / win.length;
+    const sd = Math.sqrt(win.reduce((a, v) => a + (v - mean) ** 2, 0) / win.length);
+    const far = sd === 0 ? 0 : Math.abs(closes[closes.length - 1] - mean) / sd;
+    return far >= 2 ? 3 : far >= 1 ? 2 : 1;
+  }
+  const atr = atr14(snap.candles);
+  const strength = atr === 0 ? 0 : Math.abs(ema(closes, 9) - ema(closes, 21)) / atr;
+  return strength >= 1 ? 3 : strength >= 0.5 ? 2 : 1;
+}
+
 export function sizeAndStops(snap: Snapshot, sig: Signal): { size: number; stop: number; take: number } {
-  const lastClose = snap.candles[snap.candles.length - 1].c;
+  const last = snap.candles[snap.candles.length - 1].c;
   const dir = sig.bias === "long" ? 1 : -1;
   const atr = atr14(snap.candles);
-  // Risk 1 % of equity per trade; size is expressed as a fraction of equity.
-const sizes: Record<string, number> = { BTC: 0.3, ETH: 0.2, SOL: 0.1 };
-const size = sizes[snap.asset] ?? 0.1;
-  const stop = lastClose - dir * 1.5 * atr;
-  const take = lastClose + dir * 1.5 * atr;
-  return { size, stop, take };
+  const size = ((MAX_SIZE[snap.asset] ?? 0.1) * step(snap, sig)) / 3;
+  return { size, stop: last - dir * atr, take: last + dir * 1.5 * atr };
 }

@@ -5,6 +5,10 @@ export type Bias = "long" | "short" | "flat";
 export type Signal = { bias: Bias; reason: string };
 type Mode = "trend" | "range";
 
+const TAKE_ATR = 1.5; // take profit distance
+const STOP_ATR = 1.0; // stop loss distance
+const COOLDOWN = 3;   // candles to wait after a take profit or stop
+
 function ema(values: number[], period: number): number {
   const k = 2 / (period + 1);
   let out = values[0];
@@ -12,7 +16,17 @@ function ema(values: number[], period: number): number {
   return out;
 }
 
-// replays recent candles so each trade keeps the exit rule of the mode that opened it
+function atr(candles: Snapshot["candles"], i: number): number {
+  let sum = 0;
+  for (let j = i - 13; j <= i; j++) {
+    const c = candles[j];
+    const p = candles[j - 1].c;
+    sum += Math.max(c.h - c.l, Math.abs(c.h - p), Math.abs(c.l - p));
+  }
+  return sum / 14;
+}
+
+// replays recent candles to know the open trade, its entry price and its exits
 export function signal(snap: Snapshot, regime: Regime): Signal {
   const candles = snap.candles;
   const closes = candles.map((c) => c.c);
@@ -22,6 +36,10 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
 
   let pos: Bias = "flat";
   let mode: Mode = "trend";
+  let take = 0;
+  let stop = 0;
+  let wait = 0;
+  let note = "no setup";
 
   for (let i = Math.max(27, closes.length - 72); i < closes.length; i++) {
     const now = i === closes.length - 1 ? regime : regimeOf({ ...snap, candles: candles.slice(0, i + 1) });
@@ -40,12 +58,26 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
     const rsi = gain + loss === 0 ? 50 : (100 * gain) / (gain + loss);
     const c = closes[i];
 
+    note = "no setup";
     if (pos !== "flat") {
-      const done =
-        mode === "trend"
-          ? (pos === "long" && diff < 0) || (pos === "short" && diff > 0)
-          : (pos === "long" && c >= mid) || (pos === "short" && c <= mid);
-      if (done) pos = "flat";
+      const dir = pos === "long" ? 1 : -1;
+      const hitStop = dir === 1 ? candles[i].l <= stop : candles[i].h >= stop;
+      const hitTake = dir === 1 ? candles[i].h >= take : candles[i].l <= take;
+      const turned = mode === "trend" ? diff * dir < 0 : (c - mid) * dir >= 0;
+      if (hitStop || hitTake || turned) {
+        pos = "flat";
+        note = hitStop ? "stop loss" : hitTake ? "take profit" : "signal exit";
+        if (hitStop || hitTake) {
+          wait = COOLDOWN;
+          continue;
+        }
+      }
+    }
+
+    if (wait > 0) {
+      wait--;
+      note = "cooling down";
+      continue;
     }
 
     if (pos === "flat") {
@@ -57,8 +89,14 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
         else if (c > mid + 2 * sd && rsi > 60) pos = "short";
         if (pos !== "flat") mode = "range";
       }
+      if (pos !== "flat") {
+        const dir = pos === "long" ? 1 : -1;
+        const range = atr(candles, i);
+        take = c + dir * TAKE_ATR * range;
+        stop = c - dir * STOP_ATR * range;
+      }
     }
   }
 
-  return { bias: pos, reason: pos === "flat" ? "no setup" : `${mode}: holding ${pos}` };
+  return { bias: pos, reason: pos === "flat" ? note : `${mode}: ${pos}, take ${take.toPrecision(6)}, stop ${stop.toPrecision(6)}` };
 }

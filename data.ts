@@ -64,11 +64,11 @@ export async function fundingAndOi(asset: string): Promise<{ funding: number; op
 
 /**
  * Build a full snapshot used by the racer: candles + latest funding & open interest.
- * The snapshot contains the most recent 60 candles (1‑hour each) and the current
+ * The snapshot contains the most recent 200 candles (1‑hour each) and the current
  * funding rate and open interest values.
  */
 export async function snapshot(asset: string, interval = "1h"): Promise<Snapshot> {
-  const candlesArr = (await candles(asset, interval, 20)).slice(-60);
+  const candlesArr = (await candles(asset, interval, 20)).slice(-200);
   const { funding, openInterest } = await fundingAndOi(asset);
   return { asset, interval, candles: candlesArr, funding, openInterest };
 }
