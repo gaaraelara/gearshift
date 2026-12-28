@@ -8,6 +8,7 @@ const MIN_GAP = 0.5;  // EMA 9 and 21 must be this many ATR apart to enter
 const TAKE_ATR = 3;   // take profit distance
 const STOP_ATR = 1.5; // stop loss distance
 const COOLDOWN = 6;   // candles to wait after a take profit or stop
+const LOCK_ATR = 1;   // after this much gain, move the stop to the entry price
 
 function ema(values: number[], period: number): number {
   const k = 2 / (period + 1);
@@ -35,6 +36,8 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
   }
 
   let pos: Bias = "flat";
+  let entry = 0;
+  let size = 0; // ATR at entry
   let take = 0;
   let stop = 0;
   let wait = 0;
@@ -59,6 +62,9 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
           wait = COOLDOWN;
           continue;
         }
+      } else if (((dir === 1 ? candles[i].h : candles[i].l) - entry) * dir >= LOCK_ATR * size) {
+        // lock in: the stop only moves in our favour, from the next candle
+        stop = dir === 1 ? Math.max(stop, entry) : Math.min(stop, entry);
       }
     }
 
@@ -73,6 +79,8 @@ export function signal(snap: Snapshot, regime: Regime): Signal {
       if (diff !== 0 && Math.abs(diff) >= MIN_GAP * range) {
         pos = diff > 0 ? "long" : "short";
         const dir = diff > 0 ? 1 : -1;
+        entry = c;
+        size = range;
         take = c + dir * TAKE_ATR * range;
         stop = c - dir * STOP_ATR * range;
       }
