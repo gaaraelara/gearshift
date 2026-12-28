@@ -51,7 +51,7 @@ for (;;) {
       const d = await decide(await snapshot(market));
       const size = Math.max(0, Math.min(1, Number(d.size) || 0));
       const target = Math.round((d.action === "long" ? size : d.action === "short" ? -size : 0) * 100) / 100;
-      if (held[market] === target) continue;
+      if (held[market] !== undefined && Math.sign(held[market]) === Math.sign(target)) continue;   // same direction: keep the size, save fees
       if (await send(market, target, d.reason)) held[market] = target;
       await sleep(61_000);                          // the Arena takes one order a minute
     } catch (e) { console.log(`${market}: ${(e as Error).message}`); problem ||= `${market}: ${(e as Error).message}`; }
