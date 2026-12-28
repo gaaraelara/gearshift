@@ -3,21 +3,20 @@ import { candles } from "./data.js";
 import { regimeOf } from "./regime.js";
 import { sizeAndStops } from "./risk.js";
 
-const ALL = ["BTC", "ETH", "SOL"];
+const MARKETS = ["BTC", "ETH"];
 const TEST_DAYS = 80;
 const WINDOW = 200;
 const START = 10000;
 
-type Cfg = { name: string; take: number; stop: number; cool: number; gap: number; hold: boolean; ema50?: boolean; mom?: number; markets?: string[] };
-const E: Cfg = { name: "E. trend kuat", take: 3, stop: 1.5, cool: 6, gap: 0.5, hold: false };
-const H: Cfg = { ...E, name: "H. E + ukuran tetap (live)", hold: true };
+// lock: after price moves this many ATR our way, move the stop to the entry price
+// trail: keep the stop this many ATR behind the best price
+type Cfg = { name: string; lock?: number; trail?: number };
 const configs: Cfg[] = [
-  E,
-  H,
-  { ...H, name: "I. momentum 6 jam, batas 0.5%", mom: 0.005 },
-  { ...H, name: "J. momentum 6 jam, batas 1%", mom: 0.01 },
-  { ...H, name: "K. H + filter EMA50", ema50: true },
-  { ...H, name: "L. H + SOL", markets: ["BTC", "ETH", "SOL"] },
+  { name: "H. sekarang (live)" },
+  { name: "M. stop ke harga masuk setelah untung 1 ATR", lock: 1 },
+  { name: "N. stop ke harga masuk setelah untung 1.5 ATR", lock: 1.5 },
+  { name: "O. stop mengikuti 2 ATR", trail: 2 },
+  { name: "P. stop mengikuti 3 ATR", trail: 3 },
 ];
 
 function ema(v: number[], p: number): number {
@@ -36,16 +35,12 @@ function atr(cs: any[], i: number): number {
   return sum / 14;
 }
 
-// trend logic of signal.ts, or plain 6 hour momentum when cfg.mom is set
+// same logic as the live signal.ts, plus the profit protection from cfg
 function signal(snap: any, cfg: Cfg) {
   const cs = snap.candles;
   const closes: number[] = cs.map((c: any) => c.c);
   if (regimeOf(snap) === "unknown") return { bias: "flat", reason: "" };
-  if (cfg.mom) {
-    const move = closes[closes.length - 1] / closes[closes.length - 7] - 1;
-    return { bias: move > cfg.mom ? "long" : move < -cfg.mom ? "short" : "flat", reason: "trend" };
-  }
-  let pos = "flat", take = 0, stop = 0, wait = 0;
+  let pos = "flat", entry = 0, range = 0, take = 0, stop = 0, wait = 0;
   for (let i = Math.max(27, closes.length - 72); i < closes.length; i++) {
     const now = regimeOf({ ...snap, candles: cs.slice(0, i + 1) });
     const seen = closes.slice(0, i + 1);
@@ -57,18 +52,23 @@ function signal(snap: any, cfg: Cfg) {
       const hitTake = dir === 1 ? cs[i].h >= take : cs[i].l <= take;
       if (hitStop || hitTake || diff * dir < 0) {
         pos = "flat";
-        if (hitStop || hitTake) { wait = cfg.cool; continue; }
+        if (hitStop || hitTake) { wait = 6; continue; }
+      } else {
+        // move the stop only in our favour, it applies from the next candle
+        const best = dir === 1 ? cs[i].h : cs[i].l;
+        if (cfg.lock && (best - entry) * dir >= cfg.lock * range) stop = dir === 1 ? Math.max(stop, entry) : Math.min(stop, entry);
+        if (cfg.trail) stop = dir === 1 ? Math.max(stop, best - cfg.trail * range) : Math.min(stop, best + cfg.trail * range);
       }
     }
     if (wait > 0) { wait--; continue; }
     if (pos === "flat" && now === "trending") {
-      const range = atr(cs, i);
-      const slow = cfg.ema50 ? ema(seen, 21) - ema(seen, 50) : diff;
-      if (diff !== 0 && Math.abs(diff) >= cfg.gap * range && slow * diff > 0) {
+      range = atr(cs, i);
+      if (diff !== 0 && Math.abs(diff) >= 0.5 * range) {
         pos = diff > 0 ? "long" : "short";
         const dir = diff > 0 ? 1 : -1;
-        take = c + dir * cfg.take * range;
-        stop = c - dir * cfg.stop * range;
+        entry = c;
+        take = c + dir * 3 * range;
+        stop = c - dir * 1.5 * range;
       }
     }
   }
@@ -76,7 +76,6 @@ function signal(snap: any, cfg: Cfg) {
 }
 
 function run(cfg: Cfg, data: Record<string, any[]>, fee: number) {
-  const MARKETS = cfg.markets ?? ["BTC", "ETH"];
   const n = Math.min(...MARKETS.map((m) => data[m].length));
   const d: Record<string, any[]> = {};
   for (const m of MARKETS) d[m] = data[m].slice(-n);
@@ -98,7 +97,7 @@ function run(cfg: Cfg, data: Record<string, any[]>, fee: number) {
         const size = Math.max(0, Math.min(1, sizeAndStops(snap, s).size));
         target = Math.round((s.bias === "long" ? size : -size) * 100) / 100;
       }
-      if (target === b.target || (cfg.hold && Math.sign(target) === Math.sign(b.target))) continue;
+      if (Math.sign(target) === Math.sign(b.target)) continue;
       const units = (target * equity) / price;
       equity -= Math.abs(units - b.units) * price * fee;
       orders++;
@@ -120,7 +119,7 @@ function run(cfg: Cfg, data: Record<string, any[]>, fee: number) {
 }
 
 const data: Record<string, any[]> = {};
-for (const m of ALL) data[m] = await candles(m, "1h", 90);
+for (const m of MARKETS) data[m] = await candles(m, "1h", 90);
 
 console.log(`Tes ${TEST_DAYS} hari. Diam saja = 0.00%`);
 for (const cfg of configs) {
