@@ -18,6 +18,7 @@ const configs: Cfg[] = [
   { ...live, name: "E. D + trend kuat saja", take: 3, stop: 1.5, cool: 6, range: false, gap: 0.5 },
   { ...live, name: "F. candle 4h", tf: "4h" },
   { ...live, name: "G. 4h + E", tf: "4h", take: 3, stop: 1.5, cool: 2, range: false, gap: 0.5 },
+  { ...live, name: "H. E + fixed size", take: 3, stop: 1.5, cool: 6, range: false, gap: 0.5, hold: true } as any,
 ];
 
 function ema(v: number[], p: number): number {
@@ -110,7 +111,7 @@ function run(cfg: Cfg, data: Record<string, any[]>, fee: number) {
         const size = Math.max(0, Math.min(1, sizeAndStops(snap, s).size));
         target = Math.round((s.bias === "long" ? size : -size) * 100) / 100;
       }
-      if (target === b.target) continue;
+      if (target === b.target || ((cfg as any).hold && Math.sign(target) === Math.sign(b.target))) continue;
       const units = (target * equity) / price;
       equity -= Math.abs(units - b.units) * price * fee;
       orders++;
