@@ -40,6 +40,6 @@ export function sizeAndStops(snap: Snapshot, sig: Signal): { size: number; stop:
   const last = snap.candles[snap.candles.length - 1].c;
   const dir = sig.bias === "long" ? 1 : -1;
   const atr = atr14(snap.candles);
-  const size = ((MAX_SIZE[snap.asset] ?? 0.1) * step(snap, sig)) / 3;
+  const size = ((MAX_SIZE[snap.asset] ?? 0.1) * 2) / 3; // fixed size, so a restart never resizes an open trade
   return { size, stop: last - dir * atr, take: last + dir * 1.5 * atr };
 }
